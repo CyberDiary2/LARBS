@@ -21,6 +21,27 @@ sh larbs.sh
 
 That's it. After it finishes, log out, log in as your new user, and run `startx`.
 
+`larbs.sh` is meant for a **bare, minimal** install that boots to a text console
+(it creates a user and sets up the whole system). It does not change your boot
+target or disable a display manager.
+
+### On Kali (or any Debian with a desktop already installed)
+
+If you're ricing an **existing Kali/Debian install that already has a desktop**
+(XFCE, GNOME, etc.), prefer [`dotfiles.sh`](dotfiles.sh) over `larbs.sh`:
+
+```sh
+git clone -b debian https://github.com/CyberDiary2/LARBS.git
+cd LARBS
+sh dotfiles.sh          # rices your current user; run as that user, not root
+```
+
+Why: `larbs.sh` creates/targets a user from near-scratch (and would **overwrite**
+an existing user's dotfiles), and it won't change how the machine boots — Kali
+would still start XFCE. `dotfiles.sh` rices your current user, and
+[`boot-to-dwm.sh`](boot-to-dwm.sh) (or picking the "dwm" session at login)
+handles launching dwm. Full walkthrough: [docs/KALI-RICE.md](docs/KALI-RICE.md).
+
 ## What changed from upstream (Arch → Debian)
 
 - **Package manager:** `pacman` → `apt-get`. The `installpkg` helper now logs any
