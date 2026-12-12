@@ -79,6 +79,12 @@ Three columns: **tag, name/URL, description.** Tags:
 
 Wrap any description containing a comma in double quotes.
 
+## Ricing Kali
+
+Kali Linux is Debian-based, so this port works on it too. See
+[docs/KALI-RICE.md](docs/KALI-RICE.md) for a full walkthrough — installing dwm +
+Luke's keybinds on Kali while keeping XFCE and all your Kali tools.
+
 ## Credits
 
 All credit for LARBS and the dotfiles ([voidrice](https://github.com/lukesmithxyz/voidrice))
