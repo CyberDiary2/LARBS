@@ -238,12 +238,21 @@ preinstallmsg || error "User exited."
 # headers the suckless programs need to compile, and the Go toolchain for lf).
 for x in curl ca-certificates git zsh \
 	build-essential make pkg-config \
+	xserver-xorg xserver-xorg-legacy \
+	xserver-xorg-video-all xserver-xorg-input-all \
 	libx11-dev libxft-dev libxinerama-dev libxrandr-dev \
+	libharfbuzz-dev libfontconfig1-dev libfreetype6-dev \
 	golang-go; do
 	whiptail --title "LARBS Installation" \
 		--infobox "Installing \`$x\` which is required to install and configure other programs." 8 70
 	installpkg "$x"
 done
+
+# Allow a normal user to start X with `startx` on Debian. Debian runs Xorg
+# through a privilege-dropping wrapper (Xorg.wrap) that otherwise fails with
+# "Failed to enable I/O ports: Operation not permitted" for non-root users.
+mkdir -p /etc/X11
+printf 'allowed_users=anybody\nneeds_root_rights=yes\n' >/etc/X11/Xwrapper.config
 
 whiptail --title "LARBS Installation" \
 	--infobox "Synchronizing system time to ensure successful and secure installation of software..." 8 70
