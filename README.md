@@ -1,72 +1,86 @@
-# Luke's Auto-Rice Bootstrapping Scripts (LARBS)
+# LARBS — Debian port
 
-## Installation:
+This is a **Debian port** of [Luke Smith's Auto-Rice Bootstrapping Scripts
+(LARBS)](https://github.com/LukeSmithxyz/LARBS). The original targets Arch and
+Artix Linux (pacman + an AUR helper). This branch makes the same dwm/st/dmenu
+desktop install on **Debian** (and Debian-based systems such as Ubuntu) using
+`apt`.
 
-On an Arch-based distribution as root, run the following:
+> Not affiliated with or endorsed by Luke Smith. Original © Luke Smith, GPLv3.
+> The Debian changes keep that license.
 
-```
-curl -LO larbs.xyz/larbs.sh
+## Installation
+
+On a fresh, up-to-date Debian system, **as root**, run:
+
+```sh
+apt update && apt full-upgrade -y
+curl -LO https://raw.githubusercontent.com/CyberDiary2/LARBS/debian/static/larbs.sh
 sh larbs.sh
 ```
 
-That's it.
+That's it. After it finishes, log out, log in as your new user, and run `startx`.
 
-## What is LARBS?
+## What changed from upstream (Arch → Debian)
 
-LARBS is a script that autoinstalls and autoconfigures a fully-functioning
-and minimal terminal-and-vim-based Arch Linux environment.
+- **Package manager:** `pacman` → `apt-get`. The `installpkg` helper now logs any
+  package apt can't find to `/tmp/larbs-failed.txt` instead of failing silently,
+  so you can see exactly what (if anything) didn't install.
+- **No AUR:** the AUR helper (`yay`), `makepkg`, `pacman.conf`/`makepkg.conf`
+  tuning, and Arch keyring refresh are all removed. AUR-only programs were
+  translated to Debian packages, built from git, or dropped (see below).
+- **Admin group:** Arch's `wheel` → Debian's `sudo` group throughout (user
+  creation, ownership, and the sudoers drop-ins).
+- **Build deps:** `base-devel` → `build-essential` plus the X11 headers
+  (`libx11-dev`, `libxft-dev`, `libxinerama-dev`, `libxrandr-dev`) needed to
+  compile dwm/st/dmenu/dwmblocks.
+- **Browser:** Librewolf is installed from its official apt repo, enabled via
+  `extrepo`. The Arkenfox `user.js` hardening is kept.
+- **Time sync:** `ntpd` → `timedatectl set-ntp true`.
+- **Sudoers:** the no-password command list uses Debian paths (`/usr/sbin/shutdown`,
+  `apt`, etc.) instead of pacman commands.
+- **progs.csv:** rewritten with Debian package names. A new `GO` tag installs
+  programs Debian doesn't package.
 
-LARBS can be run on a fresh install of Arch or Artix Linux, and provides you
-with a fully configured diving-board for work or more customization.
+### Program translation notes
+
+| Upstream (Arch) | Debian handling |
+|---|---|
+| `lf` | installed with the Go toolchain (`GO` tag) — not in Debian repos |
+| `librewolf` + its AUR extensions | librewolf from its apt repo; browser extensions are **not** auto-installed (install from the browser) |
+| `arkenfox-user.js` (AUR) | fetched by the script's `makeuserjs`, as upstream does |
+| `gtk-theme-arc-gruvbox-git` (AUR) | substituted with `arc-theme` |
+| `zsh-fast-syntax-highlighting-git` (AUR) | substituted with `zsh-syntax-highlighting` |
+| `htop-vim` (AUR) | substituted with `htop` |
+| `simple-mtpfs` (AUR) | substituted with `jmtpfs` |
+| `mutt-wizard-git` (AUR) | built from git (`G` tag), with `neomutt`/`isync`/`msmtp`/`pass` added |
+| `ueberzugpp` | dropped (image previews in `lf`; build it yourself if wanted) |
+| `exfat-utils`, `poppler`, `noto-fonts`, … | renamed to the Debian equivalents |
+
+> **Package names:** Debian package names can differ between releases
+> (bookworm/trixie) and from Ubuntu. If something lands in
+> `/tmp/larbs-failed.txt`, check its current name with
+> `apt-cache search <keyword>` and edit `static/progs.csv`.
 
 ## Customization
 
-By default, LARBS uses the programs [here in progs.csv](static/progs.csv) and installs
-[my dotfiles repo (voidrice) here](https://github.com/lukesmithxyz/voidrice),
-but you can easily change this by either modifying the default variables at the
-beginning of the script or giving the script one of these options:
-
-- `-r`: custom dotfiles repository (URL)
-- `-p`: custom programs list/dependencies (local file or URL)
-- `-a`: a custom AUR helper (must be able to install with `-S` unless you
-  change the relevant line in the script)
+Edit the variables at the top of `larbs.sh`, or pass a different programs file /
+dotfiles repo by editing `progsfile` and `dotfilesrepo`.
 
 ### The `progs.csv` list
 
-LARBS will parse the given programs list and install all given programs. Note
-that the programs file must be a three column `.csv`.
+Three columns: **tag, name/URL, description.** Tags:
 
-The first column is a "tag" that determines how the program is installed, ""
-(blank) for the main repository, `A` for via the AUR or `G` if the program is a
-git repository that is meant to be `make && sudo make install`ed.
+- `` (blank) — install from the Debian repositories with apt
+- `G` — `git clone` then `make && make install`
+- `GO` — `go install <module>` (for programs not packaged by Debian)
+- `P` — Python package via `pip`
+- `A` — no AUR on Debian; the script just tries apt and logs if unavailable
 
-The second column is the name of the program in the repository, or the link to
-the git repository, and the third column is a description (should be a verb
-phrase) that describes the program. During installation, LARBS will print out
-this information in a grammatical sentence. It also doubles as documentation
-for people who read the CSV and want to install my dotfiles manually.
+Wrap any description containing a comma in double quotes.
 
-Depending on your own build, you may want to tactically order the programs in
-your programs file. LARBS will install from the top to the bottom.
+## Credits
 
-If you include commas in your program descriptions, be sure to include double
-quotes around the whole description to ensure correct parsing.
-
-### The script itself
-
-The script is extensively divided into functions for easier readability and
-troubleshooting. Most everything should be self-explanatory.
-
-The main work is done by the `installationloop` function, which iterates
-through the programs file and determines based on the tag of each program,
-which commands to run to install it. You can easily add new methods of
-installation and tags as well.
-
-Note that programs from the AUR can only be built by a non-root user. What
-LARBS does to bypass this by default is to temporarily allow the newly created
-user to use `sudo` without a password (so the user won't be prompted for a
-password multiple times in installation). This is done ad-hocly, but
-effectively with the `newperms` function. At the end of installation,
-`newperms` removes those settings, giving the user the ability to run only
-several basic sudo commands without a password (`shutdown`, `reboot`,
-`pacman -Syu`).
+All credit for LARBS and the dotfiles ([voidrice](https://github.com/lukesmithxyz/voidrice))
+goes to **Luke Smith** (<https://lukesmith.xyz>). This fork only adapts the
+installer to Debian.

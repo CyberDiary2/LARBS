@@ -1,16 +1,25 @@
 #!/bin/sh
 
-# Luke's Auto Rice Bootstrapping Script (LARBS)
-# by Luke Smith <luke@lukesmith.xyz>
+# Luke's Auto Rice Bootstrapping Script (LARBS) — Debian port
+# Original by Luke Smith <luke@lukesmith.xyz>
+# Debian port: CyberDiary2
 # License: GNU GPLv3
+#
+# This is a port of LARBS to Debian (and Debian-based systems such as Ubuntu).
+# The original targets Arch/Artix and uses pacman + an AUR helper. This version
+# uses apt, drops the AUR machinery, uses the `sudo` admin group instead of
+# `wheel`, and installs the few programs Debian does not package (lf) directly.
+# Packages apt cannot find are logged to /tmp/larbs-failed.txt instead of
+# silently failing, so you can see exactly what (if anything) didn't install.
 
 ### OPTIONS AND VARIABLES ###
 
 dotfilesrepo="https://github.com/lukesmithxyz/voidrice.git"
-progsfile="https://raw.githubusercontent.com/LukeSmithxyz/LARBS/master/static/progs.csv"
-aurhelper="yay"
+progsfile="https://raw.githubusercontent.com/CyberDiary2/LARBS/debian/static/progs.csv"
 repobranch="master"
+grpname="sudo" # Debian's admin group (Arch uses "wheel")
 export TERM=ansi
+export DEBIAN_FRONTEND=noninteractive
 
 rssurls="https://lukesmith.xyz/rss.xml
 https://videos.lukesmith.xyz/feeds/videos.xml?videoChannelId=2 \"~Luke Smith (Videos)\"
@@ -19,14 +28,14 @@ https://lindypress.net/rss
 https://notrelated.xyz/rss
 https://landchad.net/rss.xml
 https://based.cooking/index.xml
-https://artixlinux.org/feed.php \"tech\"
-https://www.archlinux.org/feeds/news/ \"tech\"
+https://www.debian.org/News/news \"tech\"
 https://github.com/LukeSmithxyz/voidrice/commits/master.atom \"~LARBS dotfiles\""
 
 ### FUNCTIONS ###
 
 installpkg() {
-	pacman --noconfirm --needed -S "$1" >/dev/null 2>&1
+	apt-get -y install "$1" >>/tmp/larbs-apt.log 2>&1 ||
+		echo "$1" >>/tmp/larbs-failed.txt
 }
 
 error() {
@@ -37,11 +46,11 @@ error() {
 
 welcomemsg() {
 	whiptail --title "Welcome!" \
-		--msgbox "Welcome to Luke's Auto-Rice Bootstrapping Script!\\n\\nThis script will automatically install a fully-featured Linux desktop, which I use as my main machine.\\n\\n-Luke" 10 60
+		--msgbox "Welcome to Luke's Auto-Rice Bootstrapping Script! (Debian port)\\n\\nThis script will automatically install a fully-featured dwm-based Debian desktop.\\n\\n-Luke (ported to Debian)" 10 60
 
 	whiptail --title "Important Note!" --yes-button "All ready!" \
 		--no-button "Return..." \
-		--yesno "Be sure the computer you are using has current pacman updates and refreshed Arch keyrings.\\n\\nIf it does not, the installation of some programs might fail." 8 70
+		--yesno "Be sure the computer you are using has an up-to-date Debian system (run apt update && apt full-upgrade first).\\n\\nIf it does not, the installation of some programs might fail." 8 70
 }
 
 getuserandpass() {
@@ -78,53 +87,25 @@ preinstallmsg() {
 adduserandpass() {
 	# Adds user `$name` with password $pass1.
 	whiptail --infobox "Adding user \"$name\"..." 7 50
-	useradd -m -g wheel -s /bin/zsh "$name" >/dev/null 2>&1 ||
-		usermod -a -G wheel "$name" && mkdir -p /home/"$name" && chown "$name":wheel /home/"$name"
+	useradd -m -g "$grpname" -s /bin/zsh "$name" >/dev/null 2>&1 ||
+		usermod -a -G "$grpname" "$name" && mkdir -p /home/"$name" && chown "$name":"$grpname" /home/"$name"
 	export repodir="/home/$name/.local/src"
 	mkdir -p "$repodir"
-	chown -R "$name":wheel "$(dirname "$repodir")"
+	chown -R "$name":"$grpname" "$(dirname "$repodir")"
 	echo "$name:$pass1" | chpasswd
 	unset pass1 pass2
 }
 
-refreshkeys() {
-	case "$(readlink -f /sbin/init)" in
-	*systemd*)
-		whiptail --infobox "Refreshing Arch Keyring..." 7 40
-		pacman --noconfirm -S archlinux-keyring >/dev/null 2>&1
-		;;
-	*)
-		whiptail --infobox "Enabling Arch Repositories for a more extensive software collection..." 7 40
-		pacman --noconfirm --needed -S \
-			artix-keyring artix-archlinux-support >/dev/null 2>&1
-		grep -q "^\[extra\]" /etc/pacman.conf ||
-			echo "[extra]
-Include = /etc/pacman.d/mirrorlist-arch" >>/etc/pacman.conf
-		pacman -Sy --noconfirm >/dev/null 2>&1
-		pacman-key --populate archlinux >/dev/null 2>&1
-		;;
-	esac
-}
-
-manualinstall() {
-	# Installs $1 manually. Used only for AUR helper here.
-	# Should be run after repodir is created and var is set.
-	pacman -Qq "$1" && return 0
-	whiptail --infobox "Installing \"$1\" manually." 7 50
-	sudo -u "$name" mkdir -p "$repodir/$1"
-	sudo -u "$name" git -C "$repodir" clone --depth 1 --single-branch \
-		--no-tags -q "https://aur.archlinux.org/$1.git" "$repodir/$1" ||
-		{
-			cd "$repodir/$1" || return 1
-			sudo -u "$name" git pull --force origin master
-		}
-	cd "$repodir/$1" || exit 1
-	sudo -u "$name" \
-		makepkg --noconfirm -si >/dev/null 2>&1 || return 1
+debianrepos() {
+	# Enable the Librewolf apt repo via extrepo so `apt install librewolf` works.
+	whiptail --infobox "Enabling the Librewolf repository..." 7 60
+	installpkg extrepo
+	extrepo enable librewolf >>/tmp/larbs-apt.log 2>&1
+	apt-get update >>/tmp/larbs-apt.log 2>&1
 }
 
 maininstall() {
-	# Installs all needed programs from main repo.
+	# Installs all needed programs from the Debian repositories.
 	whiptail --title "LARBS Installation" --infobox "Installing \`$1\` ($n of $total). $1 $2" 9 70
 	installpkg "$1"
 }
@@ -148,24 +129,32 @@ gitmakeinstall() {
 }
 
 aurinstall() {
+	# No AUR on Debian. Try apt as a best effort and log if unavailable.
 	whiptail --title "LARBS Installation" \
-		--infobox "Installing \`$1\` ($n of $total) from the AUR. $1 $2" 9 70
-	echo "$aurinstalled" | grep -q "^$1$" && return 1
-	sudo -u "$name" $aurhelper -S --noconfirm "$1" >/dev/null 2>&1
+		--infobox "\`$1\` ($n of $total) has no AUR on Debian; trying apt. $1 $2" 9 70
+	installpkg "$1"
 }
 
 pipinstall() {
 	whiptail --title "LARBS Installation" \
 		--infobox "Installing the Python package \`$1\` ($n of $total). $1 $2" 9 70
-	[ -x "$(command -v "pip")" ] || installpkg python-pip >/dev/null 2>&1
-	yes | pip install "$1"
+	[ -x "$(command -v "pip3")" ] || installpkg python3-pip >/dev/null 2>&1
+	yes | pip3 install --break-system-packages "$1"
+}
+
+goinstall() {
+	# Installs a Go program not packaged by Debian (e.g. lf) into /usr/local/bin.
+	whiptail --title "LARBS Installation" \
+		--infobox "Installing \`$2\` ($n of $total) with the Go toolchain. $2" 9 70
+	installpkg golang-go
+	GOBIN=/usr/local/bin GOPATH="$repodir/go" go install "$1" >>/tmp/larbs-apt.log 2>&1 ||
+		echo "$1" >>/tmp/larbs-failed.txt
 }
 
 installationloop() {
 	([ -f "$progsfile" ] && cp "$progsfile" /tmp/progs.csv) ||
 		curl -Ls "$progsfile" | sed '/^#/d' >/tmp/progs.csv
 	total=$(wc -l </tmp/progs.csv)
-	aurinstalled=$(pacman -Qqm)
 	while IFS=, read -r tag program comment; do
 		n=$((n + 1))
 		echo "$comment" | grep -q "^\".*\"$" &&
@@ -174,6 +163,7 @@ installationloop() {
 		"A") aurinstall "$program" "$comment" ;;
 		"G") gitmakeinstall "$program" "$comment" ;;
 		"P") pipinstall "$program" "$comment" ;;
+		"GO") goinstall "$program" "$comment" ;;
 		*) maininstall "$program" "$comment" ;;
 		esac
 	done </tmp/progs.csv
@@ -185,7 +175,7 @@ putgitrepo() {
 	[ -z "$3" ] && branch="master" || branch="$repobranch"
 	dir=$(mktemp -d)
 	[ ! -d "$2" ] && mkdir -p "$2"
-	chown "$name":wheel "$dir" "$2"
+	chown "$name":"$grpname" "$dir" "$2"
 	sudo -u "$name" git -C "$repodir" clone --depth 1 \
 		--single-branch --no-tags -q --recursive -b "$branch" \
 		--recurse-submodules "$1" "$dir"
@@ -197,7 +187,7 @@ vimplugininstall() {
 	whiptail --infobox "Installing neovim plugins..." 7 60
 	mkdir -p "/home/$name/.config/nvim/autoload"
 	curl -Ls "https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim" >  "/home/$name/.config/nvim/autoload/plug.vim"
-	chown -R "$name:wheel" "/home/$name/.config/nvim"
+	chown -R "$name:$grpname" "/home/$name/.config/nvim"
 	sudo -u "$name" nvim -c "PlugInstall|q|q"
 }
 
@@ -209,21 +199,26 @@ makeuserjs(){
 	ln -fs "/home/$name/.config/firefox/larbs.js" "$overrides"
 	[ ! -f "$arkenfox" ] && curl -sL "https://raw.githubusercontent.com/arkenfox/user.js/master/user.js" > "$arkenfox"
 	cat "$arkenfox" "$overrides" > "$userjs"
-	chown "$name:wheel" "$arkenfox" "$userjs"
+	chown "$name:$grpname" "$arkenfox" "$userjs"
 }
 
 finalize() {
 	whiptail --title "All done!" \
-		--msgbox "Congrats! Provided there were no hidden errors, the script completed successfully and all the programs and configuration files should be in place.\\n\\nTo run the new graphical environment, log out and log back in as your new user, then run the command \"startx\" to start the graphical environment (it will start automatically in tty1).\\n\\n.t Luke" 13 80
+		--msgbox "Congrats! Provided there were no hidden errors, the script completed successfully and all the programs and configuration files should be in place.\\n\\nIf anything could not be installed, see /tmp/larbs-failed.txt for the list.\\n\\nTo run the new graphical environment, log out and log back in as your new user, then run the command \"startx\" to start the graphical environment.\\n\\n.t Luke (Debian port)" 14 80
 }
 
 ### THE ACTUAL SCRIPT ###
 
 ### This is how everything happens in an intuitive format and order.
 
-# Check if user is root on Arch distro. Install whiptail.
-pacman --noconfirm --needed -Sy libnewt ||
-	error "Are you sure you're running this as the root user, are on an Arch-based distribution and have an internet connection?"
+# Check for root and a Debian-based system, refresh apt, install whiptail.
+[ "$(id -u)" = 0 ] || error "This script must be run as root."
+command -v apt-get >/dev/null 2>&1 ||
+	error "This is the Debian port of LARBS; it needs apt. Are you on Debian/Ubuntu?"
+
+apt-get update >/dev/null 2>&1
+apt-get -y install whiptail >/dev/null 2>&1 ||
+	error "Could not install whiptail. Are you root with a working internet connection?"
 
 # Welcome user and pick dotfiles.
 welcomemsg || error "User exited."
@@ -239,11 +234,12 @@ preinstallmsg || error "User exited."
 
 ### The rest of the script requires no user input.
 
-# Refresh Arch keyrings.
-refreshkeys ||
-	error "Error automatically refreshing Arch keyring. Consider doing so manually."
-
-for x in curl ca-certificates base-devel git ntp zsh dash; do
+# Core build/runtime dependencies (base-devel -> build-essential, plus the X11
+# headers the suckless programs need to compile, and the Go toolchain for lf).
+for x in curl ca-certificates git zsh \
+	build-essential make pkg-config \
+	libx11-dev libxft-dev libxinerama-dev libxrandr-dev \
+	golang-go; do
 	whiptail --title "LARBS Installation" \
 		--infobox "Installing \`$x\` which is required to install and configure other programs." 8 70
 	installpkg "$x"
@@ -251,29 +247,18 @@ done
 
 whiptail --title "LARBS Installation" \
 	--infobox "Synchronizing system time to ensure successful and secure installation of software..." 8 70
-ntpd -q -g >/dev/null 2>&1
+timedatectl set-ntp true >/dev/null 2>&1
 
 adduserandpass || error "Error adding username and/or password."
 
-[ -f /etc/sudoers.pacnew ] && cp /etc/sudoers.pacnew /etc/sudoers # Just in case
-
-# Allow user to run sudo without password. Since AUR programs must be installed
-# in a fakeroot environment, this is required for all builds with AUR.
+# Allow user to run sudo without password for the duration of the install so
+# per-user git/make builds work unattended.
 trap 'rm -f /etc/sudoers.d/larbs-temp' HUP INT QUIT TERM PWR EXIT
-echo "%wheel ALL=(ALL) NOPASSWD: ALL
-Defaults:%wheel,root runcwd=*" >/etc/sudoers.d/larbs-temp
+echo "%$grpname ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/larbs-temp
+chmod 440 /etc/sudoers.d/larbs-temp
 
-# Make pacman colorful, concurrent downloads and Pacman eye-candy.
-grep -q "ILoveCandy" /etc/pacman.conf || sed -i "/#VerbosePkgLists/a ILoveCandy" /etc/pacman.conf
-sed -Ei "s/^#(ParallelDownloads).*/\1 = 5/;/^#Color$/s/#//" /etc/pacman.conf
-
-# Use all cores for compilation.
-sed -i "s/-j2/-j$(nproc)/;/^#MAKEFLAGS/s/^#//" /etc/makepkg.conf
-
-manualinstall $aurhelper || error "Failed to install AUR helper."
-
-# Make sure .*-git AUR packages get updated automatically.
-$aurhelper -Y --save --devel
+# Enable the Librewolf repository.
+debianrepos
 
 # The command that does all the installing. Reads the progs.csv file and
 # installs each needed program the way required. Be sure to run this only after
@@ -294,7 +279,7 @@ rm -rf "/home/$name/.git/" "/home/$name/README.md" "/home/$name/LICENSE" "/home/
 [ ! -f "/home/$name/.config/nvim/autoload/plug.vim" ] && vimplugininstall
 
 # Most important command! Get rid of the beep!
-rmmod pcspkr
+rmmod pcspkr 2>/dev/null
 echo "blacklist pcspkr" >/etc/modprobe.d/nobeep.conf
 
 # Make zsh the default shell for the user.
@@ -303,18 +288,11 @@ sudo -u "$name" mkdir -p "/home/$name/.cache/zsh/"
 sudo -u "$name" mkdir -p "/home/$name/.local/share/abook/"
 sudo -u "$name" mkdir -p "/home/$name/.config/mpd/playlists/"
 
-# Make dash the default #!/bin/sh symlink.
-ln -sfT /bin/dash /bin/sh >/dev/null 2>&1
-
-# dbus UUID must be generated for Artix runit.
-dbus-uuidgen >/var/lib/dbus/machine-id
-
-# Use system notifications for Brave on Artix
-# Only do it when systemd is not present
-[ "$(readlink -f /sbin/init)" != "/usr/lib/systemd/systemd" ] && echo "export \$(dbus-launch)" >/etc/profile.d/dbus.sh
+# dbus UUID must be generated.
+dbus-uuidgen --ensure >/dev/null 2>&1 || dbus-uuidgen >/var/lib/dbus/machine-id 2>/dev/null
 
 # Enable tap to click
-[ ! -f /etc/X11/xorg.conf.d/40-libinput.conf ] && printf 'Section "InputClass"
+[ ! -f /etc/X11/xorg.conf.d/40-libinput.conf ] && mkdir -p /etc/X11/xorg.conf.d && printf 'Section "InputClass"
         Identifier "libinput touchpad catchall"
         MatchIsTouchpad "on"
         MatchDevicePath "/dev/input/event*"
@@ -331,21 +309,22 @@ browserdir="/home/$name/.librewolf"
 profilesini="$browserdir/profiles.ini"
 
 # Start librewolf headless so it generates a profile. Then get that profile in a variable.
-sudo -u "$name" librewolf --headless >/dev/null 2>&1 &
-sleep 1
-profile="$(sed -n "/Default=.*.default-default/ s/.*=//p" "$profilesini")"
-pdir="$browserdir/$profile"
+if command -v librewolf >/dev/null 2>&1; then
+	sudo -u "$name" librewolf --headless >/dev/null 2>&1 &
+	sleep 1
+	profile="$(sed -n "/Default=.*.default-default/ s/.*=//p" "$profilesini" 2>/dev/null)"
+	pdir="$browserdir/$profile"
+	[ -d "$pdir" ] && makeuserjs
+	# Kill the now unnecessary librewolf instance.
+	pkill -u "$name" librewolf
+fi
 
-[ -d "$pdir" ] && makeuserjs
-
-# Kill the now unnecessary librewolf instance.
-pkill -u "$name" librewolf
-
-# Allow wheel users to sudo with password and allow several system commands
-# (like `shutdown` to run without password).
-echo "%wheel ALL=(ALL:ALL) ALL" >/etc/sudoers.d/00-larbs-wheel-can-sudo
-echo "%wheel ALL=(ALL:ALL) NOPASSWD: /usr/bin/shutdown,/usr/bin/reboot,/usr/bin/systemctl suspend,/usr/bin/wifi-menu,/usr/bin/mount,/usr/bin/umount,/usr/bin/pacman -Syu,/usr/bin/pacman -Syyu,/usr/bin/pacman -Syyu --noconfirm,/usr/bin/loadkeys,/usr/bin/pacman -Syyuw --noconfirm,/usr/bin/pacman -S -y --config /etc/pacman.conf --,/usr/bin/pacman -S -y -u --config /etc/pacman.conf --" >/etc/sudoers.d/01-larbs-cmds-without-password
+# Allow sudo-group users to sudo with password and allow several system commands
+# (like `shutdown`) to run without password. Paths are Debian's.
+echo "%$grpname ALL=(ALL:ALL) ALL" >/etc/sudoers.d/00-larbs-can-sudo
+echo "%$grpname ALL=(ALL:ALL) NOPASSWD: /usr/sbin/shutdown,/usr/sbin/reboot,/usr/bin/systemctl suspend,/usr/bin/mount,/usr/bin/umount,/usr/bin/loadkeys,/usr/bin/apt update,/usr/bin/apt-get update,/usr/bin/apt upgrade,/usr/bin/apt-get upgrade,/usr/bin/apt full-upgrade,/usr/bin/apt-get dist-upgrade" >/etc/sudoers.d/01-larbs-cmds-without-password
 echo "Defaults editor=/usr/bin/nvim" >/etc/sudoers.d/02-larbs-visudo-editor
+chmod 440 /etc/sudoers.d/00-larbs-can-sudo /etc/sudoers.d/01-larbs-cmds-without-password /etc/sudoers.d/02-larbs-visudo-editor
 mkdir -p /etc/sysctl.d
 echo "kernel.dmesg_restrict = 0" > /etc/sysctl.d/dmesg.conf
 
